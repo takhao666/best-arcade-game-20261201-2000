@@ -4,7 +4,7 @@
 // so the look is the same on any machine. The HUD is always on screen: score
 // top-centre, wave top-left, lives top-right, the Lantern meter bottom-right.
 import { createSeededRandom } from './rng.js';
-import { FIELD, FONT, LANTERN, LIVES, PALETTE, DIVER, POWERUP } from './tuning.js';
+import { ENEMY, FIELD, FONT, LANTERN, LIVES, PALETTE, DIVER, POWERUP } from './tuning.js';
 import { KIND_GULPER, KIND_JELLY, KIND_NEEDLE, KIND_SQUID } from './abyss.js';
 
 export const SCREEN_TITLE = 'title';
@@ -284,6 +284,18 @@ export function createPainter(canvas, fx) {
         context.fill();
       }
       context.restore();
+      // Tough creatures show their remaining health as pips, so a player can
+      // tell a two-hit Squid from a one-hit Plankton at a glance.
+      const maxHp = ENEMY[e.kind].hp;
+      if (maxHp > 1) {
+        const w = maxHp * 10 - 4;
+        for (let i = 0; i < maxHp; i += 1) {
+          context.fillStyle = i < e.hp ? color : 'rgba(255,255,255,0.25)';
+          context.beginPath();
+          context.arc(e.x - w / 2 + i * 10 + 3, e.y + e.radius + 10, 3, 0, Math.PI * 2);
+          context.fill();
+        }
+      }
       if (telegraph) {
         context.strokeStyle = 'rgba(255,180,84,0.7)';
         context.lineWidth = 2;
@@ -505,6 +517,14 @@ export function createPainter(canvas, fx) {
       drawDiver(state, time || 0);
     }
     fx.draw(context);
+    // The wave banner, big in the middle of the field, fading out.
+    if (state.bannerTimer > 0 && screen !== SCREEN_TITLE) {
+      const alpha = Math.min(1, state.bannerTimer / 0.6);
+      context.globalAlpha = alpha;
+      context.textBaseline = 'alphabetic';
+      text(state.banner, FIELD.width / 2, FIELD.height / 2 - 120, 44, '#eef6ff', 'center', 900);
+      context.globalAlpha = 1;
+    }
     if (screen === SCREEN_TITLE) {
       drawPanel('ABYSSAL DRIFT', [
         'Dive the trench. Shatter the deep-sea hunters. Gather their pearls.',

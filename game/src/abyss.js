@@ -57,6 +57,7 @@ export function createAbyss(random, fx) {
     combo: 1, comboTimer: 0, kills: 0, pearlsGot: 0, grazes: 0, bursts: 0,
     waveState: 'fight', breather: 0, spawnTimer: 0, spawnQueue: [],
     riptide: false, currentAngle: 0, deathCause: '', over: false,
+    banner: '', bannerTimer: 0,
   };
 
   function free(pool) {
@@ -125,6 +126,9 @@ export function createAbyss(random, fx) {
     state.spawnQueue = queue;
     state.spawnTimer = 0.4;
     state.waveState = 'fight';
+    // A big centre-screen announcement, so the wave change is unmissable.
+    state.banner = state.riptide ? `RIPTIDE — WAVE ${n}` : `WAVE ${n}`;
+    state.bannerTimer = 2.0;
   }
 
   function edgePoint() {
@@ -487,6 +491,7 @@ export function createAbyss(random, fx) {
   function step(dt, input, actions, harmless) {
     let events = 0;
     state.elapsed += dt;
+    if (state.bannerTimer > 0) state.bannerTimer = Math.max(0, state.bannerTimer - dt);
     if (state.comboTimer > 0) {
       state.comboTimer -= dt;
       if (state.comboTimer <= 0) state.combo = 1;

@@ -89,8 +89,9 @@ export function createGlow() {
       // Keep the text on screen: a floater born at the field's edge would
       // otherwise paint half off the canvas.
       f.x = Math.max(46, Math.min(FIELD.width - 46, x));
-      // Below the HUD band, so a score never paints over the score line.
-      f.y = Math.max(92, Math.min(FIELD.height - 12, y));
+      // Below the HUD band, so a score never paints over the score line or
+      // the combo bar beneath it.
+      f.y = Math.max(118, Math.min(FIELD.height - 12, y));
       f.life = 0.9;
       f.text = text;
       f.color = color;
