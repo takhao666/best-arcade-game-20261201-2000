@@ -8,6 +8,7 @@
 // particle or floating score never outlives its moment in the frozen frame.
 import { FIELD, DIVER, LANTERN, STEP } from './tuning.js';
 import { EV_OVER } from './abyss.js';
+import { BOSS_ENTER } from './boss.js';
 import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './paint.js';
 
 const START_SECONDS = 5;
@@ -234,7 +235,13 @@ export function stageShot(name, world, fx) {
       if (world.state.boss.active) {
         if (bossSeen < 0) bossSeen = i;
         const bd = Math.hypot(world.state.boss.x - world.state.diver.x, world.state.boss.y - world.state.diver.y);
-        if (goodFrame(world.state) && bd < 480 && i - bossSeen > 120) break;
+        // The fight is short — the autopilot can kill the boss in seconds —
+        // so take the first settled frame once it has arrived and is
+        // circling: diver mid-field, boss close by. Waiting for a crowded
+        // frame like the other scenes missed the fight entirely.
+        const p = world.state.diver;
+        const midField = p.x > 300 && p.x < FIELD.width - 300 && p.y > 180 && p.y < FIELD.height - 180;
+        if (midField && bd < 480 && world.state.boss.phase !== BOSS_ENTER && i - bossSeen > 60) break;
         if (i - bossSeen > 1800) break;
       }
       if (world.state.wave > 5 && liveCreatures(world.state) >= 2) break;

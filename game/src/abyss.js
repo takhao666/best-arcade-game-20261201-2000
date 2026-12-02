@@ -46,7 +46,7 @@ export function createAbyss(random, fx) {
   for (let i = 0; i < POOL.harpoons; i += 1) harpoons.push({ active: false, x: 0, y: 0, vx: 0, vy: 0, life: 0 });
   const creatures = [];
   for (let i = 0; i < POOL.enemies; i += 1) {
-    creatures.push({ active: false, kind: KIND_PLANKTON, x: 0, y: 0, vx: 0, vy: 0, hp: 1, radius: 14, t: 0, state: 0, fireTimer: 0, dashX: 0, dashY: 0, phase: 0 });
+    creatures.push({ active: false, kind: KIND_PLANKTON, x: 0, y: 0, vx: 0, vy: 0, hp: 1, radius: 14, t: 0, state: 0, fireTimer: 0, dashX: 0, dashY: 0, phase: 0, minion: false });
   }
   const pearls = [];
   for (let i = 0; i < POOL.pearls; i += 1) pearls.push({ active: false, x: 0, y: 0, vx: 0, vy: 0, life: 0 });
@@ -191,6 +191,7 @@ export function createAbyss(random, fx) {
     e.dashX = 0;
     e.dashY = 0;
     e.phase = random() * Math.PI * 2;
+    e.minion = false;
   }
 
   function dropPearls(x, y, n) {
@@ -239,6 +240,7 @@ export function createAbyss(random, fx) {
     m.dashX = 0;
     m.dashY = 0;
     m.phase = random() * Math.PI * 2;
+    m.minion = true;
   }
 
   /** The Lanternfish goes down: a big payout, a pearl fountain, and a
@@ -318,6 +320,7 @@ export function createAbyss(random, fx) {
         m.state = 0;
         m.fireTimer = 0;
         m.phase = random() * Math.PI * 2;
+        m.minion = false;
       }
     }
   }
@@ -575,6 +578,7 @@ export function createAbyss(random, fx) {
       if (state.boss.active) {
         const note = updateBoss(state.boss, dt, diver, {
           spawnMinion: (x, y) => spawnMinion(x, y),
+          liveMinions: () => creatures.filter((e) => e.active && e.minion).length,
           floater: (x, y, text, color) => fx.floater(x, y, text, color),
           shake: (amount) => fx.shake(amount),
         });

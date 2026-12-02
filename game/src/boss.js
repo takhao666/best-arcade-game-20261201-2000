@@ -65,7 +65,7 @@ export function summonBoss(boss, waveNumber, random) {
   boss.orbitAngle = random() * Math.PI * 2;
   boss.chargeX = 0;
   boss.chargeY = 0;
-  boss.minionClock = BOSS.minionEvery;
+  boss.minionClock = BOSS.minionFirst;
   boss.minionsOut = 0;
   boss.hitFlash = 0;
   boss.charges = 0;
@@ -100,7 +100,11 @@ function dragBoss(boss, dt, amount) {
 
 function callMinions(boss, hooks) {
   if (!hooks || typeof hooks.spawnMinion !== 'function') return;
-  const slots = Math.min(2, BOSS.maxMinions - boss.minionsOut);
+  // Cap by what is still swimming, not by what has ever been called: the
+  // old cumulative count meant the boss went quiet after six minions for
+  // the whole fight, however many the diver cleared.
+  const alive = typeof hooks.liveMinions === 'function' ? hooks.liveMinions() : boss.minionsOut;
+  const slots = Math.min(2, BOSS.maxMinions - alive);
   for (let i = 0; i < slots; i += 1) {
     const side = i === 0 ? -1 : 1;
     hooks.spawnMinion(

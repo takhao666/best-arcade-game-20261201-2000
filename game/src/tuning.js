@@ -71,6 +71,7 @@ export const BOSS = {
   recoverSeconds: 0.9,
   enterSeconds: 1.4,
   minionEvery: 3.6,
+  minionFirst: 1.8,
   minionEveryEnraged: 2.2,
   maxMinions: 6,
   everyWave: 5,
