@@ -51,6 +51,38 @@ export const ENEMY = {
   squid: { hp: 2, speed: 55, score: 40, radius: 16, pearls: 2, color: '#c99aff' },
   jelly: { hp: 3, speed: 42, score: 50, radius: 26, pearls: 3, color: '#5fd4ff' },
   gulper: { hp: 1, speed: 195, score: 30, radius: 13, pearls: 2, color: '#ff6b9d' },
+  lanternfish: { hp: 26, speed: 95, score: 500, radius: 46, pearls: 12, color: '#ffd166' },
+};
+
+/** The Lanternfish boss: one per 5th wave. It orbits the diver, telegraphs,
+ * then charges; below half health it goes frantic and calls minions faster. */
+export const BOSS = {
+  hp: 26,
+  hpPerBossWave: 6,
+  radius: 46,
+  score: 500,
+  pearls: 12,
+  orbitRadius: 250,
+  orbitSpeed: 0.85,
+  orbitSeconds: 3.2,
+  telegraphSeconds: 0.65,
+  chargeSpeed: 620,
+  chargeSeconds: 0.75,
+  recoverSeconds: 0.9,
+  enterSeconds: 1.4,
+  minionEvery: 3.6,
+  minionEveryEnraged: 2.2,
+  maxMinions: 6,
+  everyWave: 5,
+};
+
+/** The Pearl Magnet power-up: pearls fly to the diver from far away, and
+ * every pearl gathered while it lasts pays double. */
+export const MAGNET = {
+  seconds: 10,
+  radius: 420,
+  pull: 1500,
+  pointsMultiplier: 2,
 };
 
 /** Ink orbs the squids spit. A near miss is a graze: it charges the Lantern. */
@@ -74,6 +106,7 @@ export const POWERUP = {
   dropChance: 0.09,
   tripleSeconds: 12,
   rapidSeconds: 8,
+  magnetSeconds: 10,
   radius: 13,
 };
 

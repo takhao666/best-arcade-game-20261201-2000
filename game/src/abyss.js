@@ -6,8 +6,11 @@
 // the caller can react without the world knowing about screens or sound.
 // Pools are allocated once, at boot; nothing here allocates per frame.
 import {
-  COMBO, DIVER, ENEMY, FIELD, HARPOON, INK, LANTERN, LIVES, POOL, POWERUP, WAVE,
+  BOSS, COMBO, DIVER, ENEMY, FIELD, HARPOON, INK, LANTERN, LIVES, MAGNET, POOL, POWERUP, WAVE,
 } from './tuning.js';
+import {
+  BOSS_ENTER, createBoss, damageBoss, summonBoss, updateBoss,
+} from './boss.js';
 
 export const EV_HIT = 1;
 export const EV_KILL = 2;
@@ -23,6 +26,7 @@ export const KIND_NEEDLE = 'needle';
 export const KIND_SQUID = 'squid';
 export const KIND_JELLY = 'jelly';
 export const KIND_GULPER = 'gulper';
+export const KIND_LANTERNFISH = 'lanternfish';
 
 function dist2(ax, ay, bx, by) {
   const dx = ax - bx;
@@ -34,7 +38,7 @@ export function createAbyss(random, fx) {
   const diver = {
     x: FIELD.width / 2, y: FIELD.height / 2, vx: 0, vy: 0,
     angle: -Math.PI / 2, fireTimer: 0, invulnerable: 0,
-    shield: false, tripleTimer: 0, rapidTimer: 0,
+    shield: false, tripleTimer: 0, rapidTimer: 0, magnetTimer: 0,
     dashTimer: 0, dashCooldown: 0, dashX: 0, dashY: 0,
     lantern: 0,
   };
@@ -53,10 +57,11 @@ export function createAbyss(random, fx) {
 
   const state = {
     diver, harpoons, creatures, pearls, ink, powerups,
+    boss: createBoss(),
     score: 0, best: 0, lives: LIVES, wave: 1, elapsed: 0,
-    combo: 1, comboTimer: 0, kills: 0, pearlsGot: 0, grazes: 0, bursts: 0,
+    combo: 1, comboTimer: 0, kills: 0, pearlsGot: 0, grazes: 0, bursts: 0, bossesDown: 0,
     waveState: 'fight', breather: 0, spawnTimer: 0, spawnQueue: [],
-    riptide: false, currentAngle: 0, deathCause: '', over: false,
+    riptide: false, bossWave: false, currentAngle: 0, deathCause: '', over: false,
     banner: '', bannerTimer: 0,
   };
 
@@ -76,9 +81,14 @@ export function createAbyss(random, fx) {
     diver.shield = false;
     diver.tripleTimer = 0;
     diver.rapidTimer = 0;
+    diver.magnetTimer = 0;
     diver.dashTimer = 0;
     diver.dashCooldown = 0;
     diver.lantern = 0;
+    state.boss.active = false;
+    state.boss.phase = BOSS_ENTER;
+    state.boss.hp = BOSS.hp;
+    state.boss.maxHp = BOSS.hp;
     for (const pool of [harpoons, creatures, pearls, ink, powerups]) {
       for (const item of pool) item.active = false;
     }
@@ -92,6 +102,8 @@ export function createAbyss(random, fx) {
     state.pearlsGot = 0;
     state.grazes = 0;
     state.bursts = 0;
+    state.bossesDown = 0;
+    state.bossWave = false;
     state.deathCause = '';
     state.over = false;
     startWave(1);
@@ -101,8 +113,14 @@ export function createAbyss(random, fx) {
   function startWave(n) {
     state.wave = n;
     state.riptide = n % WAVE.riptideEvery === 0;
+    state.bossWave = n % BOSS.everyWave === 0;
     if (state.riptide) state.currentAngle = random() * Math.PI * 2;
-    const budget = WAVE.baseBudget + WAVE.budgetPerWave * (n - 1);
+    // A boss wave is about the boss: half the usual small fry, and the
+    // Lanternfish itself drops in from the dark as the wave opens.
+    const budget = state.bossWave
+      ? Math.max(4, Math.floor((WAVE.baseBudget + WAVE.budgetPerWave * (n - 1)) / 2))
+      : WAVE.baseBudget + WAVE.budgetPerWave * (n - 1);
+    if (state.bossWave) summonBoss(state.boss, n, random);
     const queue = [];
     const kinds = [KIND_PLANKTON];
     if (n >= 2) kinds.push(KIND_NEEDLE);
@@ -127,7 +145,9 @@ export function createAbyss(random, fx) {
     state.spawnTimer = 0.4;
     state.waveState = 'fight';
     // A big centre-screen announcement, so the wave change is unmissable.
-    state.banner = state.riptide ? `RIPTIDE — WAVE ${n}` : `WAVE ${n}`;
+    state.banner = state.bossWave
+      ? `LANTERNFISH — WAVE ${n}`
+      : state.riptide ? `RIPTIDE — WAVE ${n}` : `WAVE ${n}`;
     state.bannerTimer = 2.0;
   }
 
@@ -190,7 +210,7 @@ export function createAbyss(random, fx) {
   function dropPowerup(x, y) {
     const p = free(powerups);
     if (!p) return;
-    const kinds = ['triple', 'shield', 'rapid'];
+    const kinds = ['triple', 'shield', 'rapid', 'magnet'];
     p.active = true;
     p.kind = kinds[Math.floor(random() * kinds.length)];
     p.x = x;
@@ -198,6 +218,51 @@ export function createAbyss(random, fx) {
     p.vx = (random() - 0.5) * 40;
     p.vy = 30;
     p.life = 9;
+  }
+
+  /** A Plankton called in by the Lanternfish, born beside it and already swimming. */
+  function spawnMinion(x, y) {
+    const m = free(creatures);
+    if (!m) return;
+    const a = random() * Math.PI * 2;
+    m.active = true;
+    m.kind = KIND_PLANKTON;
+    m.x = Math.max(20, Math.min(FIELD.width - 20, x));
+    m.y = Math.max(20, Math.min(FIELD.height - 20, y));
+    m.vx = Math.cos(a) * 140;
+    m.vy = Math.sin(a) * 140;
+    m.hp = ENEMY.plankton.hp;
+    m.radius = ENEMY.plankton.radius;
+    m.t = 0;
+    m.state = 0;
+    m.fireTimer = 0;
+    m.dashX = 0;
+    m.dashY = 0;
+    m.phase = random() * Math.PI * 2;
+  }
+
+  /** The Lanternfish goes down: a big payout, a pearl fountain, and a
+   * guaranteed power-up — the wave's reward for a long fight. */
+  function downBoss() {
+    const boss = state.boss;
+    boss.active = false;
+    state.bossesDown += 1;
+    state.kills += 1;
+    state.comboTimer = COMBO.window;
+    if (state.combo < COMBO.max) state.combo += 1;
+    const points = BOSS.score * state.combo;
+    state.score += points;
+    diver.lantern = LANTERN.max;
+    fx.burst(boss.x, boss.y, '#ffd166', 46, 420);
+    fx.burst(boss.x, boss.y, '#ffffff', 20, 300);
+    fx.ring(boss.x, boss.y, '#ffd166');
+    fx.ring(boss.x, boss.y, '#8ef2ff');
+    fx.shake(16);
+    fx.flash('#ffd166');
+    fx.floater(boss.x, boss.y - 60, `LANTERNFISH DOWN  +${points}`, '#ffd166');
+    fx.floater(FIELD.width / 2, FIELD.height / 2 - 90, 'THE TRENCH IS QUIET… FOR NOW', '#8ef2ff');
+    dropPearls(boss.x, boss.y, BOSS.pearls);
+    dropPowerup(boss.x, boss.y);
   }
 
   function fireHarpoon(angle) {
@@ -302,6 +367,11 @@ export function createAbyss(random, fx) {
         if (e.hp <= 0) killCreature(e, true);
       }
     }
+    // The shockwave staggers the Lanternfish as well.
+    if (state.boss.active && dist2(state.boss.x, state.boss.y, diver.x, diver.y) < r2) {
+      fx.burst(state.boss.x, state.boss.y, '#ffe066', 10, 240);
+      if (damageBoss(state.boss, LANTERN.burstDamage) === 'dead') downBoss();
+    }
     fx.ring(diver.x, diver.y, '#ffe066');
     fx.flash('#ffe066');
     fx.shake(10);
@@ -358,6 +428,7 @@ export function createAbyss(random, fx) {
     if (diver.invulnerable > 0) diver.invulnerable = Math.max(0, diver.invulnerable - dt);
     if (diver.tripleTimer > 0) diver.tripleTimer = Math.max(0, diver.tripleTimer - dt);
     if (diver.rapidTimer > 0) diver.rapidTimer = Math.max(0, diver.rapidTimer - dt);
+    if (diver.magnetTimer > 0) diver.magnetTimer = Math.max(0, diver.magnetTimer - dt);
     diver.fireTimer -= dt;
     if (input.firing && diver.fireTimer <= 0) {
       const interval = diver.rapidTimer > 0 ? DIVER.fireInterval / 2 : DIVER.fireInterval;
@@ -500,6 +571,19 @@ export function createAbyss(random, fx) {
     if (!harmless) {
       stepDiver(dt, input, actions);
       if (actions.burst) events |= lanternBurst();
+      // The boss thinks for itself: orbit, telegraph, charge, call minions.
+      if (state.boss.active) {
+        const note = updateBoss(state.boss, dt, diver, {
+          spawnMinion: (x, y) => spawnMinion(x, y),
+          floater: (x, y, text, color) => fx.floater(x, y, text, color),
+          shake: (amount) => fx.shake(amount),
+        });
+        if (note === 'telegraph') {
+          fx.floater(state.boss.x, state.boss.y - state.boss.radius - 16, 'BRACE!', '#ff6b7a');
+        } else if (note === 'charge') {
+          fx.shake(6);
+        }
+      }
     }
 
     // Waves: trickle the queue in, then wait for the field to clear.
@@ -518,7 +602,7 @@ export function createAbyss(random, fx) {
             const interval = Math.max(WAVE.minSpawnInterval, WAVE.spawnInterval - state.wave * 0.05);
             state.spawnTimer = (state.riptide ? 1.5 : interval) * (0.7 + random() * 0.6);
           }
-        } else if (!creatures.some((e) => e.active)) {
+        } else if (!creatures.some((e) => e.active) && !state.boss.active) {
           const bonus = WAVE.clearBonus * state.wave;
           state.score += bonus;
           fx.floater(FIELD.width / 2, FIELD.height / 2 - 60, `WAVE ${state.wave} CLEAR  +${bonus}`, '#6ff2c4');
@@ -568,6 +652,24 @@ export function createAbyss(random, fx) {
           }
         }
       }
+      // Harpoons meet the Lanternfish too: it is big, slow to fall, and
+      // flashes on every hit so the player can feel the damage landing.
+      const boss = state.boss;
+      if (boss.active) {
+        for (const b of harpoons) {
+          if (!b.active) continue;
+          const rr = boss.radius + HARPOON.radius;
+          if (dist2(b.x, b.y, boss.x, boss.y) < rr * rr) {
+            b.active = false;
+            fx.sparkHit(b.x, b.y);
+            fx.burst(b.x, b.y, '#ffd166', 3, 140);
+            if (damageBoss(boss, 1) === 'dead') {
+              downBoss();
+              events |= EV_KILL;
+            }
+          }
+        }
+      }
     }
 
     // Ink orbs drift, graze, and threaten the diver.
@@ -600,7 +702,10 @@ export function createAbyss(random, fx) {
       }
     }
 
-    // Pearls drift, fade, magnetise and pay out.
+    // Pearls drift, fade, magnetise and pay out. While the Pearl Magnet
+    // lasts, they fly in from across the field and pay double.
+    const magnetOn = !harmless && diver.magnetTimer > 0;
+    const pullRange = magnetOn ? MAGNET.radius : 150;
     for (const s of pearls) {
       if (!s.active) continue;
       s.life -= dt;
@@ -609,10 +714,11 @@ export function createAbyss(random, fx) {
         continue;
       }
       const d2 = dist2(s.x, s.y, diver.x, diver.y);
-      if (!harmless && d2 < 150 * 150) {
+      if (!harmless && d2 < pullRange * pullRange) {
         const d = Math.sqrt(d2) || 1;
-        s.vx += ((diver.x - s.x) / d) * 900 * dt;
-        s.vy += ((diver.y - s.y) / d) * 900 * dt;
+        const pull = magnetOn ? MAGNET.pull : 900;
+        s.vx += ((diver.x - s.x) / d) * pull * dt;
+        s.vy += ((diver.y - s.y) / d) * pull * dt;
       } else {
         s.vx *= 0.98;
         s.vy *= 0.98;
@@ -623,9 +729,9 @@ export function createAbyss(random, fx) {
         s.active = false;
         state.pearlsGot += 1;
         diver.lantern = Math.min(LANTERN.max, diver.lantern + LANTERN.perPearl);
-        const points = COMBO.pearlPoints * state.combo;
+        const points = COMBO.pearlPoints * state.combo * (magnetOn ? MAGNET.pointsMultiplier : 1);
         state.score += points;
-        fx.floater(s.x, s.y, `+${points}`, '#ffd54a');
+        fx.floater(s.x, s.y, magnetOn ? `MAGNET +${points}` : `+${points}`, '#ffd54a');
         events |= EV_PEARL;
       }
     }
@@ -643,10 +749,21 @@ export function createAbyss(random, fx) {
       if (p.y > FIELD.height - POWERUP.radius) p.vy = -Math.abs(p.vy) * 0.5;
       if (!harmless && dist2(p.x, p.y, diver.x, diver.y) < (POWERUP.radius + DIVER.radius) * (POWERUP.radius + DIVER.radius)) {
         p.active = false;
-        if (p.kind === 'triple') diver.tripleTimer = POWERUP.tripleSeconds;
-        else if (p.kind === 'rapid') diver.rapidTimer = POWERUP.rapidSeconds;
-        else diver.shield = true;
-        fx.floater(diver.x, diver.y - 34, p.kind === 'triple' ? 'TRIPLE HARPOON' : p.kind === 'rapid' ? 'RAPID FIRE' : 'AEGIS BUBBLE', '#8ef2ff');
+        let label = '';
+        if (p.kind === 'triple') {
+          diver.tripleTimer = POWERUP.tripleSeconds;
+          label = 'TRIPLE HARPOON';
+        } else if (p.kind === 'rapid') {
+          diver.rapidTimer = POWERUP.rapidSeconds;
+          label = 'RAPID FIRE';
+        } else if (p.kind === 'magnet') {
+          diver.magnetTimer = POWERUP.magnetSeconds;
+          label = 'PEARL MAGNET';
+        } else {
+          diver.shield = true;
+          label = 'AEGIS BUBBLE';
+        }
+        fx.floater(diver.x, diver.y - 34, label, '#8ef2ff');
         fx.ring(diver.x, diver.y, '#8ef2ff');
         events |= EV_POWERUP;
       }
@@ -661,6 +778,16 @@ export function createAbyss(random, fx) {
           const cause = e.kind === KIND_PLANKTON ? 'a Plankton' : e.kind === KIND_NEEDLE ? 'a Needlefish' : e.kind === KIND_SQUID ? 'a Squid' : e.kind === KIND_JELLY ? 'a Jelly' : 'a Gulper';
           killCreature(e, false);
           events |= hurtDiver(cause);
+          if (events & EV_OVER) return events;
+        }
+      }
+      // The Lanternfish is a wall of teeth: touching it hurts, and it keeps
+      // swimming — only harpoons (or a Burst) bring it down.
+      const boss = state.boss;
+      if (boss.active) {
+        const rr = boss.radius + DIVER.radius - 2;
+        if (dist2(boss.x, boss.y, diver.x, diver.y) < rr * rr) {
+          events |= hurtDiver('the Lanternfish');
           if (events & EV_OVER) return events;
         }
       }

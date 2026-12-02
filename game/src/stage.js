@@ -37,6 +37,15 @@ function autopilot(state, skill) {
       target = e;
     }
   }
+  // The Lanternfish is the priority target while it is up: it is worth
+  // 500 points and it is the thing trying to run the diver down.
+  if (state.boss && state.boss.active) {
+    const bd = Math.hypot(state.boss.x - p.x, state.boss.y - p.y);
+    if (bd < targetD) {
+      targetD = bd;
+      target = state.boss;
+    }
+  }
   let pearl = null;
   let pearlD = Infinity;
   for (const s of state.pearls) {
@@ -200,7 +209,7 @@ export function stageShot(name, world, fx) {
   }
 
   world.reset();
-  if (name !== 'play' && name !== 'tide' && name !== 'end') {
+  if (name !== 'play' && name !== 'tide' && name !== 'end' && name !== 'boss') {
     for (let i = 0; i < START_SECONDS / STEP; i += 1) {
       advance(STEP, autopilot(world.state, 1));
     }
@@ -213,6 +222,25 @@ export function stageShot(name, world, fx) {
       }
     }
     return { screen: SCREEN_PLAY, best: world.state.score };
+  }
+  if (name === 'boss') {
+    // The boss fight, framed: wave 5 reached, the Lanternfish in the open
+    // with the diver, its health bar up. If the diver somehow clears wave 5
+    // first, take the opening of the next wave instead of an empty field.
+    let bossSeen = -1;
+    for (let i = 0; i < LIMIT_SECONDS / STEP; i += 1) {
+      const events = advance(STEP, autopilot(world.state, 1));
+      if (events & EV_OVER) return { screen: SCREEN_OVER, best: world.state.score };
+      if (world.state.boss.active) {
+        if (bossSeen < 0) bossSeen = i;
+        const bd = Math.hypot(world.state.boss.x - world.state.diver.x, world.state.boss.y - world.state.diver.y);
+        if (goodFrame(world.state) && bd < 480 && i - bossSeen > 120) break;
+        if (i - bossSeen > 1800) break;
+      }
+      if (world.state.wave > 5 && liveCreatures(world.state) >= 2) break;
+    }
+    const over = world.state.lives === 0;
+    return { screen: over ? SCREEN_OVER : SCREEN_PLAY, best: world.state.score };
   }
   if (name === 'tide') {
     let wave4Start = -1;

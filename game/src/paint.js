@@ -4,8 +4,9 @@
 // so the look is the same on any machine. The HUD is always on screen: score
 // top-centre, wave top-left, lives top-right, the Lantern meter bottom-right.
 import { createSeededRandom } from './rng.js';
-import { ENEMY, FIELD, FONT, LANTERN, LIVES, PALETTE, DIVER, POWERUP } from './tuning.js';
+import { BOSS, ENEMY, FIELD, FONT, LANTERN, LIVES, MAGNET, PALETTE, DIVER, POWERUP } from './tuning.js';
 import { KIND_GULPER, KIND_JELLY, KIND_NEEDLE, KIND_SQUID } from './abyss.js';
+import { BOSS_TELEGRAPH, bossEnraged } from './boss.js';
 
 export const SCREEN_TITLE = 'title';
 export const SCREEN_PLAY = 'play';
@@ -176,7 +177,7 @@ export function createPainter(canvas, fx) {
       context.arc(0, 0, POWERUP.radius, 0, Math.PI * 2);
       context.fill();
       context.stroke();
-      const label = p.kind === 'triple' ? '3' : p.kind === 'rapid' ? '»' : 'A';
+      const label = p.kind === 'triple' ? '3' : p.kind === 'rapid' ? '»' : p.kind === 'magnet' ? 'M' : 'A';
       text(label, 0, 6, 18, '#8ef2ff', 'center', 800);
       context.restore();
     }
@@ -306,6 +307,115 @@ export function createPainter(canvas, fx) {
     }
   }
 
+  /** The Lanternfish boss: a huge anglerfish with a glowing lure, a jaw full
+   * of teeth and a tail that beats as it circles. It flashes white while it
+   * telegraphs its charge and burns red once it is enraged. */
+  function drawBoss(state, time) {
+    const boss = state.boss;
+    if (!boss || !boss.active) return;
+    const frantic = bossEnraged(boss);
+    const telegraph = boss.phase === BOSS_TELEGRAPH;
+    const flash = (telegraph && Math.floor(time * 14) % 2 === 0) || boss.hitFlash > 0;
+    const body = flash ? '#ffffff' : frantic ? '#ff8a5c' : '#ffd166';
+    const belly = flash ? '#ffffff' : frantic ? '#a33d21' : '#7a5a1d';
+    const aim = Math.atan2(state.diver.y - boss.y, state.diver.x - boss.x);
+    const face = Math.abs(boss.vx) + Math.abs(boss.vy) > 20
+      ? Math.atan2(boss.vy, boss.vx)
+      : aim;
+    // A warning ring while it telegraphs: the charge is coming.
+    if (telegraph) {
+      context.strokeStyle = `rgba(255,107,122,${0.5 + 0.4 * Math.sin(time * 16)})`;
+      context.lineWidth = 3;
+      context.beginPath();
+      context.arc(boss.x, boss.y, boss.radius + 14 + Math.sin(time * 12) * 3, 0, Math.PI * 2);
+      context.stroke();
+    }
+    context.save();
+    context.translate(boss.x, boss.y);
+    context.rotate(face);
+    const beat = Math.sin(time * (frantic ? 9 : 5)) * 0.12;
+    // Tail fin, beating.
+    context.fillStyle = belly;
+    context.beginPath();
+    context.moveTo(-34, 0);
+    context.lineTo(-58, -20 - beat * 40);
+    context.lineTo(-58, 20 + beat * 40);
+    context.closePath();
+    context.fill();
+    // Dorsal spikes.
+    context.fillStyle = body;
+    for (let i = 0; i < 3; i += 1) {
+      const sx = -18 + i * 14;
+      context.beginPath();
+      context.moveTo(sx - 6, -20);
+      context.lineTo(sx, -32);
+      context.lineTo(sx + 6, -20);
+      context.closePath();
+      context.fill();
+    }
+    // Body: a heavy oval, darker on the belly side.
+    context.fillStyle = body;
+    context.beginPath();
+    context.ellipse(0, 0, 46, 30, 0, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = belly;
+    context.beginPath();
+    context.ellipse(2, 12, 38, 15, 0, 0, Math.PI);
+    context.fill();
+    // The jaw: an open crescent full of teeth.
+    context.fillStyle = '#2a0e02';
+    context.beginPath();
+    context.ellipse(28, 6, 18, 12, 0, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = '#ffffff';
+    for (let i = 0; i < 5; i += 1) {
+      const tx = 16 + i * 7;
+      context.beginPath();
+      context.moveTo(tx, -3);
+      context.lineTo(tx + 3.5, 3);
+      context.lineTo(tx + 7, -3);
+      context.closePath();
+      context.fill();
+    }
+    // Eye, always watching the lamp.
+    context.fillStyle = frantic ? '#ff2e2e' : '#fffbe0';
+    context.beginPath();
+    context.arc(16, -12, 5, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = '#1a0e00';
+    context.beginPath();
+    context.arc(17, -12, 2.4, 0, Math.PI * 2);
+    context.fill();
+    // The lure: a stalk curving up from the head with a pulsing bulb.
+    const glow = 0.7 + 0.3 * Math.sin(time * (frantic ? 8 : 3.5));
+    context.strokeStyle = body;
+    context.lineWidth = 3;
+    context.beginPath();
+    context.moveTo(8, -26);
+    context.quadraticCurveTo(22, -44, 34, -40);
+    context.stroke();
+    context.save();
+    context.shadowColor = '#ffe066';
+    context.shadowBlur = 22 * glow;
+    context.fillStyle = '#ffe066';
+    context.beginPath();
+    context.arc(36, -40, 7 * glow + 2, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+    context.restore();
+    // Health pips above the boss, like the other tough creatures — only more of them.
+    const maxHp = boss.maxHp;
+    const shown = Math.min(maxHp, 13);
+    const w = shown * 10 - 4;
+    for (let i = 0; i < shown; i += 1) {
+      const filled = Math.ceil((boss.hp / maxHp) * shown);
+      context.fillStyle = i < filled ? (frantic ? '#ff6b7a' : '#ffd166') : 'rgba(255,255,255,0.25)';
+      context.beginPath();
+      context.arc(boss.x - w / 2 + i * 10 + 3, boss.y - boss.radius - 14, 3, 0, Math.PI * 2);
+      context.fill();
+    }
+  }
+
   function drawHarpoons(state) {
     for (const b of state.harpoons) {
       if (!b.active) continue;
@@ -396,6 +506,24 @@ export function createPainter(canvas, fx) {
       context.arc(p.x, p.y, DIVER.radius + 9 + Math.sin(time * 5) * 1.5, 0, Math.PI * 2);
       context.stroke();
     }
+    // The Pearl Magnet's pull, drawn as a faint golden ring: everything
+    // inside it is on its way to the diver.
+    if (p.magnetTimer > 0) {
+      context.save();
+      context.strokeStyle = `rgba(255,213,74,${0.16 + 0.08 * Math.sin(time * 6)})`;
+      context.lineWidth = 2;
+      context.setLineDash([10, 14]);
+      context.lineDashOffset = -time * 40;
+      context.beginPath();
+      context.arc(p.x, p.y, MAGNET.radius, 0, Math.PI * 2);
+      context.stroke();
+      context.restore();
+      context.strokeStyle = 'rgba(255,213,74,0.55)';
+      context.lineWidth = 2;
+      context.beginPath();
+      context.arc(p.x, p.y, DIVER.radius + 22 + Math.sin(time * 5) * 2, 0, Math.PI * 2);
+      context.stroke();
+    }
     // Dash cooldown: a small ring under the diver while it recharges.
     if (p.dashCooldown > 0 && p.dashTimer <= 0) {
       const frac = 1 - p.dashCooldown / DIVER.dashCooldown;
@@ -464,9 +592,30 @@ export function createPainter(canvas, fx) {
     // Dash readiness, bottom-centre.
     const ready = p.dashCooldown <= 0;
     text(ready ? 'DASH READY — SHIFT / RIGHT CLICK' : `DASH ${p.dashCooldown.toFixed(1)}s`, FIELD.width / 2, FIELD.height - 30, 15, ready ? PALETTE.ok : PALETTE.muted, 'center', 700);
+    // The boss's health bar, top-centre under the combo line, so the fight's
+    // progress is readable without looking away from the action.
+    if (state.boss && state.boss.active) {
+      const boss = state.boss;
+      const bw = 320;
+      const bx = FIELD.width / 2 - bw / 2;
+      const by = 112;
+      const frantic = bossEnraged(boss);
+      text(frantic ? 'LANTERNFISH — ENRAGED' : 'LANTERNFISH', FIELD.width / 2, by, 15, frantic ? '#ff6b7a' : '#ffd166', 'center', 800);
+      context.fillStyle = '#1c2f42';
+      context.fillRect(bx, by + 20, bw, 8);
+      context.fillStyle = frantic ? '#ff6b7a' : '#ffd166';
+      context.fillRect(bx, by + 20, bw * Math.max(0, boss.hp / boss.maxHp), 8);
+      context.strokeStyle = '#274a6b';
+      context.lineWidth = 1.5;
+      context.strokeRect(bx, by + 20, bw, 8);
+    }
     // Active power-up timers, bottom-left.
     context.textBaseline = 'top';
     let py = FIELD.height - 30;
+    if (p.magnetTimer > 0) {
+      text(`PEARL MAGNET ${Math.ceil(p.magnetTimer)}s — PEARLS PAY DOUBLE`, 24, py - 26, 17, '#ffd54a', 'left', 700);
+      py -= 26;
+    }
     if (p.tripleTimer > 0) {
       text(`TRIPLE HARPOON ${Math.ceil(p.tripleTimer)}s`, 24, py - 26, 17, '#8ef2ff', 'left', 700);
       py -= 26;
@@ -513,6 +662,7 @@ export function createPainter(canvas, fx) {
       drawInk(state);
       drawSpawnTelegraphs(state, time || 0);
       drawCreatures(state, time || 0);
+      drawBoss(state, time || 0);
       drawHarpoons(state);
       drawDiver(state, time || 0);
     }
@@ -531,6 +681,7 @@ export function createPainter(canvas, fx) {
         'WASD / arrows to swim — mouse to aim — hold click or Space to fire.',
         'Shift or right-click to dash through danger. Graze ink to charge your Lantern.',
         'Plankton drift, Needlefish dash, Squids spit ink, Jellies split, Gulpers weave.',
+        'Every 5th wave the Lanternfish hunts — and the Pearl Magnet pulls every pearl to you.',
         `BEST ${best}`,
       ], 'Press Space or click to dive');
       return;
@@ -547,7 +698,7 @@ export function createPainter(canvas, fx) {
     } else if (screen === SCREEN_OVER) {
       drawPanel('GAME OVER', [
         `SCORE ${state.score}`,
-        `WAVE ${state.wave}   •   ${state.kills} CREATURES DOWN   •   ${state.pearlsGot} PEARLS GATHERED`,
+        `WAVE ${state.wave}   •   ${state.kills} CREATURES DOWN   •   ${state.pearlsGot} PEARLS GATHERED${state.bossesDown > 0 ? `   •   ${state.bossesDown} LANTERNFISH DOWN` : ''}`,
         state.deathCause ? `Taken down by ${state.deathCause}.` : 'The lamp went out.',
         state.score >= best && state.score > 0 ? 'NEW BEST!' : `BEST ${best}`,
       ], 'Press Space or R to dive again', '#ff6b7a');
